@@ -46,6 +46,15 @@ src/
 └── components/ ui/    React components, stream reader, reducer hook
 ```
 
+## Offline mode (no API credits needed)
+
+```bash
+npm run dev:offline   # http://localhost:3001
+```
+
+The scripted interviewer streams canned questions and feedback word by word and grades answers by
+length, so the whole flow (streaming, rubric cards, scorecard) works without calling Claude.
+
 ## Run
 
 ```bash
