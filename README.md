@@ -1,36 +1,69 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Mock Interviewer
 
-## Getting Started
+Pick a role and level; the AI interviewer asks questions one at a time, **grades every answer
+against a weighted rubric**, and **streams feedback word by word** into the React UI.
+Ends with a scorecard and a hire / no-hire verdict.
 
-First, run the development server:
+Built with Next.js (App Router), React 19, TypeScript, Tailwind and the Claude API.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+| Concept | Where |
+| --- | --- |
+| **Streaming** | Claude `messages.stream` → async generator of domain events → NDJSON `ReadableStream` → `fetch` reader → React reducer |
+| **System prompts** | three roles with separate prompts: interviewer, grader, coach (`adapters/outbound/interviewer-prompts.ts`) |
+| **Multi-turn state** | the interview is sent as real alternating messages (interviewer = assistant, candidate = user) so follow-ups can build on earlier answers; sessions live behind a `SessionRepository` port |
+| **Rubric-based eval** | 4 weighted criteria with level descriptors; the model returns per-criterion scores + evidence via structured output; the **domain** validates coverage and computes the 0–100 score and verdict |
+| **Robustness** | invalid grades are retried once; refusals / provider errors become a terminal `error` event; prompt-injection guard in the grader |
+
+## Stream protocol
+
+`POST /api/interviews` and `POST /api/interviews/:id/answers` return `application/x-ndjson`:
+
+```
+{"type":"session", ...}
+{"type":"question_start","index":0}
+{"type":"question_delta","text":"How would "}
+...
+{"type":"grade","index":0,"grade":{"overall":62,"scores":[...]}}
+{"type":"feedback_delta","text":"Good start — "}
+...
+{"type":"feedback_end","index":0}
+{"type":"completed","scorecard":{"averageScore":64,"verdict":"lean_no_hire", ...}}
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Architecture (hexagonal)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```
+src/
+├── core/
+│   ├── domain/        interview.ts (session state machine, scorecard), rubric.ts, events.ts, errors
+│   ├── ports/         inbound (StartInterview, SubmitAnswer, GetInterview), outbound (InterviewerModel, SessionRepository)
+│   └── application/   use cases as async generators of InterviewEvents
+├── adapters/
+│   ├── inbound/http   NDJSON streaming response
+│   └── outbound       ClaudeInterviewerModel, ScriptedInterviewerModel (offline), InMemorySessionRepository
+├── composition/       wiring (survives dev hot reload)
+├── app/               page + thin route handlers
+└── components/ ui/    React components, stream reader, reducer hook
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Run
 
-## Learn More
+```bash
+npm install
+cp .env.example .env.local
+ant auth login   # or set ANTHROPIC_API_KEY in .env.local
+npm run dev
+```
 
-To learn more about Next.js, take a look at the following resources:
+Offline demo with canned questions:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+INTERVIEWER_MODEL=scripted npm run dev
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Tests
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm test          # domain, streaming use cases, Claude adapter (mocked stream), NDJSON adapter
+npm run typecheck && npm run lint
+```
