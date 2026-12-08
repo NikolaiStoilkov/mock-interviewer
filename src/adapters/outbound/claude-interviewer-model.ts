@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic, { CredentialsError } from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { ModelError } from "@/core/domain/errors";
 import type { InterviewConfig, Turn } from "@/core/domain/interview";
@@ -87,6 +87,8 @@ export class ClaudeInterviewerModel implements InterviewerModel {
 
 function mapError(error: unknown): Error {
   if (error instanceof ModelError) return error;
+  console.error("[ClaudeInterviewerModel]", error);
+  if (error instanceof CredentialsError) return new ModelError("No Claude credentials found. Run `ant auth login` or set ANTHROPIC_API_KEY, then restart the server.", false);
   if (error instanceof Anthropic.AuthenticationError) return new ModelError("Claude credentials are missing or invalid.", false);
   if (error instanceof Anthropic.RateLimitError) return new ModelError("Rate limited — wait a moment and retry.");
   if (error instanceof Anthropic.APIError) return new ModelError(`Model provider error (${error.status ?? "network"}).`);
